@@ -68,3 +68,9 @@ Put the rules of a repository in its `AGENTS.md` or `CLAUDE.md`. The skills read
 ## License
 
 [AGPL-3.0-only](./LICENSE)
+
+---
+
+<p align="center">
+  <a href="https://www.bertamini.net"><img src=".github/assets/signature.svg" width="48" alt="Matteo Bertamini's signature: a hand-drawn smiley face"></a>
+</p>
