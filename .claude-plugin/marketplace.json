@@ -1,0 +1,17 @@
+{
+    "name": "ai-dev-harness",
+    "owner": {
+        "name": "brtbrt",
+        "url": "https://github.com/brtbrt"
+    },
+    "metadata": {
+        "description": "Skills for everyday development work that do not depend on one repository."
+    },
+    "plugins": [
+        {
+            "name": "pr-tools",
+            "source": "./plugins/pr-tools",
+            "description": "Write pull request titles and descriptions that a busy reviewer understands in less than one minute."
+        }
+    ]
+}

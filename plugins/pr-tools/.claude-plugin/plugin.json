@@ -1,0 +1,17 @@
+{
+    "name": "pr-tools",
+    "description": "Write pull request titles and descriptions that a busy reviewer understands in less than one minute. Follows the conventions of the current repository.",
+    "version": "0.1.0",
+    "author": {
+        "name": "brtbrt",
+        "url": "https://github.com/brtbrt"
+    },
+    "repository": "https://github.com/brtbrt/ai-dev-harness",
+    "keywords": [
+        "pull-request",
+        "github",
+        "code-review",
+        "documentation"
+    ],
+    "license": "AGPL-3.0-only"
+}
