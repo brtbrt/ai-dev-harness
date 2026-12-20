@@ -12,6 +12,11 @@
             "name": "pr-tools",
             "source": "./plugins/pr-tools",
             "description": "Write pull request titles and descriptions that a busy reviewer understands in less than one minute."
+        },
+        {
+            "name": "ste100-writing",
+            "source": "./plugins/ste100-writing",
+            "description": "Answer and write in ASD-STE100 Simplified Technical English: an output style for Claude Code and a skill for Claude Code and Codex."
         }
     ]
 }
