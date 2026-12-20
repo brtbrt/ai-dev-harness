@@ -1,7 +1,7 @@
 {
     "name": "pr-tools",
     "description": "Write pull request titles and descriptions that a busy reviewer understands in less than one minute. Follows the conventions of the current repository.",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "author": {
         "name": "brtbrt",
         "url": "https://github.com/brtbrt"

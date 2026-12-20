@@ -15,8 +15,8 @@ Real people read the body, not a tool. Write for them:
 - **They have little time.** A long body gets skipped. If the reviewer must scroll, the body is too long.
 - **They need context first.** Tell them the problem or the situation, then the change. A reader who knows
   why can follow what.
-- **They learn from examples.** A commented snippet, a link to a live preview or a screenshot explains more
-  than a paragraph.
+- **They learn from examples.** A commented snippet, a diagram, a link to a live preview or a screenshot
+  explains more than a paragraph.
 - **Many of them are not native English speakers.** Use plain English: short sentences, common words, one
   idea per sentence. No idioms, no slang, no clever wording.
 
@@ -69,13 +69,24 @@ module or component that the PR changes.
    - If a value comes from state, show its initial value.
    - Show behaviour with comments: what a callback receives, what the next interaction does.
    - The example must be correct: names, indexes and types match the code of the PR.
-4. **Bullets only when necessary:** a breaking change, a migration step, or a decision that the reviewer must
+4. **A diagram, when a picture explains the change better than words.** Think of it as a short whiteboard
+   session with the reviewer. GitHub renders Mermaid in a ` ```mermaid ` block. Use ASCII art where Mermaid
+   does not render.
+   - Structure or dependencies that change (a refactor, a new module): `flowchart`.
+   - A flow between parts (a request, an event, async logic): `sequenceDiagram`.
+   - A lifecycle or the states of a component: `stateDiagram-v2`.
+   - A data model or a schema change: `erDiagram`.
+   - A before and after: two small diagrams, or one diagram that marks what is new and what is removed.
+   - Keep one idea per diagram, and label each arrow with what it means ("calls", "emits", "reads").
+     If the diagram gets crowded, split it in two or move it into a `<details>` block.
+   - Write one sentence next to each diagram. Do not add a diagram that only repeats the text.
+5. **Bullets only when necessary:** a breaking change, a migration step, or a decision that the reviewer must
    know. Do not list every change: the diff, the tests and the docs show them.
-5. **`Backward compatible.`** when it is true. For a breaking change, follow the release tool of the
+6. **`Backward compatible.`** when it is true. For a breaking change, follow the release tool of the
    repository. With Conventional Commits, add a `BREAKING CHANGE: <what breaks and how to migrate>` footer.
    Prefer the footer to the `!` shorthand: some release presets, such as the angular preset of
    semantic-release, do not read `!`.
-6. **The last line:** the link to the issue in the form of the repository, for example `Ref: #123`,
+7. **The last line:** the link to the issue in the form of the repository, for example `Ref: #123`,
    `Closes #123` or a ticket key.
 
 Shared context (a stack of PRs, the plan, the reasons, a diagram) goes into a collapsed `<details>` block
