@@ -11,7 +11,7 @@
         {
             "name": "pr-tools",
             "source": "./plugins/pr-tools",
-            "description": "Write pull request titles and descriptions that a busy reviewer understands in less than one minute."
+            "description": "Write pull request descriptions that a busy reviewer understands in less than one minute, and guide a human reviewer through a pull request."
         },
         {
             "name": "ste100-writing",

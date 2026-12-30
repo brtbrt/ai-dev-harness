@@ -9,6 +9,7 @@ defaults when it finds none.
 | Plugin           | Contents                                       | What it does                                                                  |
 | ---------------- | ---------------------------------------------- | ----------------------------------------------------------------------------- |
 | `pr-tools`       | skill `write-pr-description`                   | Writes PR titles and descriptions that a reviewer understands in one minute. |
+|                  | skill `review-companion`                       | Guides a human reviewer through a PR. The human writes and sends the review. |
 | `ste100-writing` | output style `STE100`, skill `ste100`          | Makes the agent answer or rewrite text in ASD-STE100 Simplified English.     |
 
 ## Install
@@ -31,6 +32,38 @@ codex plugin add ste100-writing@ai-dev-harness
 
 Start a new session after the install. The Codex IDE extension does not load plugins. To use a skill there,
 copy its folder into `~/.agents/skills/` or into the `.agents/skills/` folder of a repository.
+
+## Review a pull request with a companion
+
+Open a session in your clone of the repository and call the skill:
+
+- **Claude Code:** `/pr-tools:review-companion 123`
+- **Codex:** `$review-companion 123`
+
+The companion gives one stage per message and waits for you:
+
+```text
+problem -> solution -> code -> your view -> its findings -> one complete review
+```
+
+- It asks first where to check out the PR: in your clone, only if it is clean, or in a separate folder.
+- It keeps your remarks in `.git/review-companion/`, where Git never commits them.
+- It shows its own findings only after you gave your view.
+- At the end it prepares the summary and the line comments, and one `gh` command that creates them on GitHub
+  as a draft. You run the command and submit the review.
+
+You need `git`, the GitHub CLI (`gh`) and `python3`.
+
+In Claude Code, a hook blocks commands that publish, push or lose local work, from the call of the skill until
+`/clear` or a new session. It inspects `git` and `gh` only, so it prevents mistakes but it is not a sandbox. If
+you resume a session, call the skill again to start the hook. Codex does not run this hook: only the text of the
+skill sets the limits there.
+
+If you change `review-guard.py`, run its tests:
+
+```sh
+python3 plugins/pr-tools/skills/review-companion/scripts/test_review_guard.py
+```
 
 ## STE100 for every answer
 
