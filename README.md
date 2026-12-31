@@ -309,6 +309,22 @@ sequenceDiagram
 `setup` asks for the address, the model and your key. Ask your team for the first two. They stay on your Mac, in
 `~/.config/claude-sandbox`, and the key goes to the Keychain.
 
+**Where is my key?** In the Keychain, the password store of macOS. You do not need to prepare anything: `setup` creates
+an entry with the name `litellm-api-key`, or keeps the one that you already have.
+
+- **Why not an environment variable or `settings.json`?** They hold the key as plain text, which is easy to leak or to
+  commit by accident. The Keychain encrypts it.
+- **Use your own key.** Do not share it with your team.
+- **Know the limit:** the sandbox cannot read the Keychain, but other programs on your Mac that run as your user may be
+  able to read this entry.
+
+```sh
+# Check that the entry exists, without showing the key
+security find-generic-password -s litellm-api-key
+```
+
+To replace the key, run `claude-sandbox setup` again.
+
 </details>
 
 <details>
