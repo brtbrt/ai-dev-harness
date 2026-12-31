@@ -258,8 +258,34 @@ Two hooks also run in each chat of `claude-sbx` in a sandbox:
 | `commit-audit`   | Asks you before each Git commit                                       |
 | `security-guard` | Blocks private keys, and commands that print environment variables    |
 
-They prevent mistakes, but they cannot stop every way around them. `claude-sandbox login` starts Claude without them,
-so use it only to log in.
+`claude-sbx` installs them as managed settings at each start, so the settings of a project cannot turn them off. They
+prevent mistakes, but they cannot stop every way around them: for example, they do not see what a script does. Before
+your first `claude-sbx` chat, `claude-sandbox login` has no hooks, so use it only to log in.
+
+</details>
+
+<details>
+<summary><b>Which of my Claude settings apply in the sandbox?</b></summary>
+
+Only your login, your model, and two preferences: `spinnerVerbs` and `theme`. The sandbox never sees the
+`~/.claude/settings.json` of your Mac. Each time you start a chat, `claude-sbx` reads that file and passes on only
+these values:
+
+```mermaid
+flowchart LR
+    settings["~/.claude/settings.json<br/>on your Mac"] -->|"read at each start"| wrapper[claude-sbx]
+    wrapper -->|"login, model, spinnerVerbs, theme"| chat["Chat in the sandbox"]
+    settings -.->|"everything else"| mac["Stays on your Mac"]
+```
+
+| You change on your Mac                                       | Chat already open | Next `claude-sbx` chat |
+| ------------------------------------------------------------ | ----------------- | ---------------------- |
+| The login (`use-claude-with`), model, spinner verbs or theme | No change         | ✅ Uses the new value  |
+| Your hooks, plugins, permissions, output style...            | No change         | No change              |
+
+- You do not need to create the sandbox again after you change the login.
+- It works in one direction: Claude in the sandbox cannot change the settings of your Mac.
+- With a subscription, you log in once in each sandbox (`claude-sandbox login`). That login stays in the sandbox.
 
 </details>
 
@@ -294,7 +320,7 @@ Run them in the root folder of the project.
 
 | Command                              | What it does                                                        |
 | ------------------------------------ | ------------------------------------------------------------------- |
-| `claude-sbx`                         | Starts Claude in the sandbox. It takes the options of `claude`, except `--settings` |
+| `claude-sbx`                         | Starts Claude in the sandbox. It takes the same options as `claude` |
 | `use-claude-with litellm`            | Uses LiteLLM in new chats, on your Mac and in the sandboxes         |
 | `use-claude-with subscription`       | Goes back to your subscription and your previous model              |
 | `claude-sandbox check`               | Shows what is ready and what is missing                             |

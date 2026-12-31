@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs Claude in the sandbox of the current folder, or on this Mac if the folder has none.
-# It takes the same options as `claude`, except --settings in a sandbox,
+# It takes the same options as `claude`,
 # so it can also be the "CLI Path" of the Swttch plugin for JetBrains.
 
 set -euo pipefail
@@ -100,10 +100,6 @@ inlineVisualsConfigFrom() {
 
 claudeArguments=()
 while [[ "$#" -gt 0 ]]; do
-	# Claude only uses the last --settings, so another one would remove the guards without a warning.
-	if [[ "$1" == --settings || "$1" == --settings=* ]]; then
-		fail "claude-sbx does not accept --settings in a sandbox, because it would turn off the guards"
-	fi
 	if [[ "$1" != "--mcp-config" || "${2:-}" != "$swttchMcpPath/"* ]]; then
 		claudeArguments+=("$1")
 		shift
@@ -147,13 +143,25 @@ if [[ -f "$liveSettingsPath" ]]; then
 	fi
 fi
 
-# The sandbox does not load the settings of the Mac, so the hooks that guard commits and secrets come from the plugin.
-# If their settings file is missing, Claude does not start.
+# Preferences without secrets or paths of the Mac. An own --settings of the user comes later, so it wins.
+sandboxPreferences='{}'
+if [[ -f "$liveSettingsPath" ]]; then
+	sandboxPreferences="$(jq -c '{spinnerVerbs, theme} | with_entries(select(.value != null))' "$liveSettingsPath")"
+fi
+
+# The hooks that guard commits and secrets come from the plugin.
+# They become managed settings, because a project or an option can turn off the hooks of any other settings.
+# If they cannot be installed, Claude does not start.
+#
 # The ${array[@]+...} form is for bash 3.2, where an empty array counts as unset.
 exec sbx exec "${execOptions[@]}" "$sandboxName" \
 	sh -c '
+		managedSettings=/etc/claude-code/managed-settings.json
+		if ! cmp -s "$2" "$managedSettings"; then
+			sudo install -D -m 644 "$2" "$managedSettings" || exit 1
+		fi
 		if [ -w "$1" ]; then export CLAUDE_CODE_TMPDIR="$1"; fi
-		shift
+		shift 2
 		exec claude "$@"
-	' sh "$(sharedTemporaryPathFor "$projectPath")" \
-	--settings "$sandboxGuardsPath/settings.json" ${claudeArguments[@]+"${claudeArguments[@]}"}
+	' sh "$(sharedTemporaryPathFor "$projectPath")" "$sandboxGuardsPath/settings.json" \
+	--settings "$sandboxPreferences" ${claudeArguments[@]+"${claudeArguments[@]}"}

@@ -248,13 +248,23 @@ class ClaudeSbxTest(SandboxTest):
         super().setUp()
         self.addSandbox()
 
-    def test_loads_the_guards_and_refuses_other_settings(self):
+    def test_installs_the_guards_as_managed_settings(self):
         self.run_script("claude-sbx")
         call = self.calls()[-1]
-        self.assertEqual(call[call.index("--settings") + 1], "/home/agent/agent-sandbox-guards/settings.json")
+        self.assertIn("/home/agent/agent-sandbox-guards/settings.json", call)
+        self.assertIn("/etc/claude-code/managed-settings.json", call[call.index("-c") + 1])
 
-        self.assertNotEqual(self.run_script("claude-sbx", "--settings", "{}").returncode, 0)
-        self.assertEqual(self.calls()[-1][1], "ls")
+    def test_passes_only_the_preferences_that_are_safe(self):
+        preferences = {"theme": "dark", "spinnerVerbs": {"mode": "replace", "verbs": ["Cooking"]}}
+        self.settingsPath.write_text(json.dumps({**preferences, "mcpServers": {"x": {"env": {"KEY": "secret"}}}}))
+        self.run_script("claude-sbx")
+        call = self.calls()[-1]
+        self.assertEqual(json.loads(call[call.index("--settings") + 1]), preferences)
+        self.assertNotIn("secret", " ".join(call))
+
+    def test_the_settings_of_the_user_come_last(self):
+        self.run_script("claude-sbx", "--settings", "mine.json")
+        self.assertEqual(self.calls()[-1][-4:], ["--settings", "{}", "--settings", "mine.json"])
 
     def test_passes_the_arguments_to_the_sandbox(self):
         result = self.run_script("claude-sbx", "-p", "two words", "")
