@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Runs Claude in the sandbox of the current folder, or on this Mac if the folder has none.
+# It takes the same options as `claude`, except --settings in a sandbox,
+# so it can also be the "CLI Path" of the Swttch plugin for JetBrains.
+
+set -euo pipefail
+
+# An IDE that starts from the Dock has a shorter PATH than a terminal.
+PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+
+source "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/common.sh"
+
+# Swttch runs these outside a project, or to read the login of this Mac.
+# Everything else goes to the sandbox, if the project has one.
+case "${1:-}" in
+	--version | -v | --help | -h | auth | update)
+		exec claude "$@"
+		;;
+esac
+
+projectPath="$(pwd -P)"
+sandboxName="$(sandboxNameFor "$projectPath")"
+
+# Bypassing permissions is only safe in the sandbox, and Swttch can ask for it in all the chats.
+runOnMac() {
+	local macArguments=()
+	while [[ "$#" -gt 0 ]]; do
+		case "$1" in
+			--permission-mode)
+				if [[ "${2:-}" == bypassPermissions ]]; then
+					macArguments+=(--permission-mode auto)
+					shift 2
+					continue
+				fi
+				macArguments+=("$1")
+				;;
+			--permission-mode=bypassPermissions | --dangerously-skip-permissions)
+				macArguments+=(--permission-mode auto)
+				;;
+			--allow-dangerously-skip-permissions) ;;
+			*)
+				macArguments+=("$1")
+				;;
+		esac
+		shift
+	done
+
+	exec claude ${macArguments[@]+"${macArguments[@]}"}
+}
+
+# Only a successful list without the sandbox means that there is none.
+# If sbx fails, this fails too: a project with a sandbox must not run on the Mac by accident.
+if ! sandboxNames="$(sbx ls -q)"; then
+	fail "claude-sbx cannot list the sandboxes, so Claude does not start"
+fi
+if ! grep -qxF -- "$sandboxName" <<<"$sandboxNames"; then
+	echo "claude-sbx: this project has no sandbox, so Claude runs on this Mac" >&2
+	runOnMac "$@"
+fi
+
+execOptions=(--interactive --workdir "$projectPath")
+if [[ -t 0 && -t 1 ]]; then
+	execOptions+=(--tty --env "TERM=${TERM:-xterm-256color}")
+else
+	execOptions+=(--env TERM=dumb --env CI=true)
+fi
+
+# sbx exec does not inherit the environment. Never add credentials here: sbx adds them outside the sandbox.
+forwardedVariables=(
+	CLAUDE_CODE_ARTIFACT
+	CLAUDE_CODE_ATTACHMENTS_BY_PATH
+	CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING
+	CLAUDE_CODE_ENTRYPOINT
+)
+for variableName in "${forwardedVariables[@]}"; do
+	if [[ -n "${!variableName:-}" ]]; then
+		execOptions+=(--env "$variableName=${!variableName}")
+	fi
+done
+
+# Swttch describes its drawing server with paths of the Mac: its own Node.js and a script in this folder.
+# The sandbox sees neither, so it gets the code of the script inline and runs it with its own Node.js.
+# Other servers in the file (the session manager) need more files of the Mac, so they are left out.
+swttchMcpPath="${CCG_HOME:-$HOME/.claude-code-gui}/mcp"
+
+inlineVisualsConfigFrom() {
+	local mcpConfigPath="$1"
+	local scriptPath
+
+	scriptPath="$(jq -er '.mcpServers.visualize.args[0]' "$mcpConfigPath")" || return 1
+
+	jq -nce --rawfile script "$scriptPath" '
+		{mcpServers: {visualize: {
+			command: "node",
+			args: ["--input-type=module", "--eval", $script],
+			alwaysLoad: true
+		}}}
+	'
+}
+
+claudeArguments=()
+while [[ "$#" -gt 0 ]]; do
+	# Claude only uses the last --settings, so another one would remove the guards without a warning.
+	if [[ "$1" == --settings || "$1" == --settings=* ]]; then
+		fail "claude-sbx does not accept --settings in a sandbox, because it would turn off the guards"
+	fi
+	if [[ "$1" != "--mcp-config" || "${2:-}" != "$swttchMcpPath/"* ]]; then
+		claudeArguments+=("$1")
+		shift
+		continue
+	fi
+
+	# Drawings are optional: a failure here must not cost the user the chat.
+	if inlineVisualsConfig="$(inlineVisualsConfigFrom "$2")"; then
+		claudeArguments+=(--mcp-config "$inlineVisualsConfig")
+	else
+		echo "claude-sbx: starting without inline visualizations" >&2
+	fi
+	shift 2
+done
+
+# The login that `use-claude-with` selected on this Mac also applies in the sandbox.
+# If the settings cannot be read, this fails: a chat must not start with another login by accident.
+if [[ -f "$liveSettingsPath" ]]; then
+	loginSettings="$(jq -r --argjson names "$loginVariables" '
+		(.env // {}) as $env | $names[] | select($env[.] != null) | "\(.)=\($env[.])"
+	' "$liveSettingsPath")"
+	loginModel="$(jq -r '.model // empty' "$liveSettingsPath")"
+	usesGateway="$(jq -r '.env.ANTHROPIC_BASE_URL != null' "$liveSettingsPath")"
+	usesKeyHelper="$(jq -r 'has("apiKeyHelper")' "$liveSettingsPath")"
+
+	if [[ "$usesGateway" == true && "$usesKeyHelper" != true ]]; then
+		fail "$liveSettingsPath uses a gateway without apiKeyHelper, and its key does not go into the sandbox. Run 'claude-sandbox setup', then 'use-claude-with litellm'"
+	fi
+
+	while IFS= read -r loginSetting; do
+		if [[ -n "$loginSetting" ]]; then
+			execOptions+=(--env "$loginSetting")
+		fi
+	done <<<"$loginSettings"
+
+	if [[ -n "$loginModel" ]]; then
+		execOptions+=(--env "ANTHROPIC_MODEL=$loginModel")
+	fi
+	if [[ "$usesGateway" == true ]]; then
+		execOptions+=(--env "ANTHROPIC_AUTH_TOKEN=$(litellmPlaceholderFor "$projectPath")")
+	fi
+fi
+
+# The sandbox does not load the settings of the Mac, so the hooks that guard commits and secrets come from the plugin.
+# If their settings file is missing, Claude does not start.
+# The ${array[@]+...} form is for bash 3.2, where an empty array counts as unset.
+exec sbx exec "${execOptions[@]}" "$sandboxName" \
+	sh -c '
+		if [ -w "$1" ]; then export CLAUDE_CODE_TMPDIR="$1"; fi
+		shift
+		exec claude "$@"
+	' sh "$(sharedTemporaryPathFor "$projectPath")" \
+	--settings "$sandboxGuardsPath/settings.json" ${claudeArguments[@]+"${claudeArguments[@]}"}

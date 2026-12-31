@@ -1,0 +1,347 @@
+#!/usr/bin/env bash
+# Manages the Docker sandbox that runs Claude for the project in the current folder.
+
+set -euo pipefail
+
+scriptDirectory="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
+source "$scriptDirectory/common.sh"
+
+showUsage() {
+	cat <<'USAGE'
+Usage: claude-sandbox <command>
+
+Once for each Mac:
+  setup               Install the commands and, if you use it, connect a LiteLLM gateway
+  check               Show what is ready and what is missing. Changes nothing
+
+In the root folder of a project:
+  create              Create the sandbox of this project
+  login               Open Claude in the sandbox to log in with your subscription
+  status              Show the sandbox
+  remove              Delete the sandbox, but not the project or its chat history
+
+  run <command>...    Run a command in the sandbox, for example: run yarn storybook
+  expose <port>...    Open ports of the sandbox at http://localhost:<port>, for this Mac only
+  unexpose <port>...  Close them again
+
+  install-tools       Install or update Node.js, Firefox and the pr-tools plugin (create does it)
+  connect-litellm     Connect LiteLLM to a sandbox that is older than its configuration
+USAGE
+}
+
+projectPath="$(pwd -P)"
+sandboxName="$(sandboxNameFor "$projectPath")"
+sandboxClaudePath="/home/agent/.claude"
+
+requireCommand() {
+	command -v "$1" >/dev/null 2>&1 || fail "$1 is not installed. Run 'claude-sandbox check'"
+}
+
+# --- setup and check -------------------------------------------------------------------------------------------------
+
+showCheck() {
+	local isReady="$1"
+	local label="$2"
+	local solution="$3"
+
+	if [[ "$isReady" == true ]]; then
+		say "[ok]      $label"
+	else
+		say "[missing] $label -> $solution"
+	fi
+}
+
+isTrue() {
+	if "$@" >/dev/null 2>&1; then echo true; else echo false; fi
+}
+
+isSupportedMac() {
+	[[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]]
+}
+
+commandsAreInPath() {
+	[[ ":$PATH:" == *":$commandsPath:"* ]]
+}
+
+hasLitellmKey() {
+	security find-generic-password -s "$litellmKeychainService"
+}
+
+# It never calls sbx: with an expired login, any sbx command opens the browser and waits.
+check() {
+	showCheck "$(isTrue isSupportedMac)" "Mac with Apple silicon" "sbx does not support this machine"
+	showCheck "$(isTrue command -v claude)" "Claude Code" "https://code.claude.com/docs/en/setup"
+	showCheck "$(isTrue command -v jq)" "jq" "brew install jq"
+	showCheck "$(isTrue command -v sbx)" "Docker Sandboxes (sbx)" \
+		"brew trust docker/tap && brew install docker/tap/sbx && sbx login"
+	showCheck "$(isTrue test -x "$installPath/claude-sandbox")" "Commands installed" "claude-sandbox setup"
+	showCheck "$(isTrue commandsAreInPath)" "$commandsPath is in PATH" \
+		"add this line to ~/.zshrc: export PATH=\"\$HOME/.local/bin:\$PATH\""
+
+	if [[ -f "$litellmProfilePath" ]]; then
+		showCheck "$(isTrue hasLitellmKey)" "LiteLLM key in the Keychain" "claude-sandbox setup"
+	else
+		say "[info]    LiteLLM is not configured. You only need it if your team uses a gateway"
+	fi
+}
+
+confirm() {
+	local answer
+	read -r -p "$1 [y/N] " answer
+	[[ "$answer" == [yY]* ]]
+}
+
+# The folder of a plugin can change with each version, so the commands live in a folder that never moves.
+installCommands() {
+	local fileName linkPath
+
+	mkdir -p "$guardsPath" "$commandsPath"
+	for fileName in claude-sandbox claude-sbx use-claude-with; do
+		linkPath="$commandsPath/$fileName"
+		if [[ -e "$linkPath" && ! -L "$linkPath" ]]; then
+			fail "$linkPath already exists and is not from this plugin. Move it, then run setup again"
+		fi
+		if [[ -L "$linkPath" && "$(readlink "$linkPath")" != "$installPath/$fileName" ]]; then
+			confirm "$linkPath points to $(readlink "$linkPath"). Replace it?" || fail "Nothing was replaced"
+		fi
+	done
+
+	if [[ "$scriptDirectory" != "$(realpath "$installPath")" ]]; then
+		for fileName in common.sh claude-sandbox claude-sbx use-claude-with \
+			guards/settings.json guards/commit-audit.py guards/security-guard.py; do
+			cp "$scriptDirectory/$fileName" "$installPath/$fileName.tmp-$$"
+			chmod 755 "$installPath/$fileName.tmp-$$"
+			mv "$installPath/$fileName.tmp-$$" "$installPath/$fileName"
+		done
+	fi
+	for fileName in claude-sandbox claude-sbx use-claude-with; do
+		ln -sfn "$installPath/$fileName" "$commandsPath/$fileName"
+	done
+	say "Commands installed in $commandsPath"
+}
+
+configureLitellm() {
+	local baseUrl model
+
+	read -r -p "Address of LiteLLM, for example https://litellm.example.com: " baseUrl
+	baseUrl="${baseUrl%/}"
+	[[ "$baseUrl" =~ ^https?://[^/[:space:]]+ ]] || fail "'$baseUrl' is not an address that starts with https://"
+	read -r -p "Name of the model in LiteLLM: " model
+	[[ -n "$model" ]] || fail "The name of the model is necessary. Ask the person who manages LiteLLM"
+
+	# The Keychain asks for the key itself, so it is never in a file, in the shell history or in a process list.
+	if ! hasLitellmKey >/dev/null 2>&1 || confirm "The Keychain already has a LiteLLM key. Replace it?"; then
+		say "Paste your LiteLLM key. The Keychain does not show it, and asks for it twice:"
+		security add-generic-password -U -a "$USER" -s "$litellmKeychainService" -w
+	fi
+
+	mkdir -p "$configPath"
+	writeAtomically "$(jq -n --arg url "$baseUrl" --arg model "$model" --arg service "$litellmKeychainService" '{
+		model: $model,
+		apiKeyHelper: "security find-generic-password -s \"\($service)\" -w",
+		env: {
+			ANTHROPIC_BASE_URL: $url,
+			CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY: "1",
+			ENABLE_TOOL_SEARCH: "true"
+		}
+	}')" "$litellmProfilePath"
+	say "LiteLLM configured. To use it, run: use-claude-with litellm"
+}
+
+setup() {
+	local commandName question
+
+	[[ -t 0 ]] || fail "setup asks questions, so run it yourself in a terminal"
+	isSupportedMac || fail "Docker Sandboxes and the Keychain need a Mac with Apple silicon"
+	for commandName in claude jq sbx; do
+		if ! command -v "$commandName" >/dev/null 2>&1; then
+			check
+			fail "Install what is missing, then run setup again"
+		fi
+	done
+
+	installCommands
+
+	question="Does your team use a LiteLLM gateway?"
+	if [[ -f "$litellmProfilePath" ]]; then
+		question="LiteLLM is already configured. Change it?"
+	fi
+	if confirm "$question"; then
+		configureLitellm
+	fi
+
+	say ""
+	check
+	say ""
+	say "Next, in the root folder of a project: claude-sandbox create"
+	say "Then start Claude there with: claude-sbx"
+	say "In Swttch, set \"CLI Path\" to: $commandsPath/claude-sbx"
+}
+
+# --- sandbox of a project --------------------------------------------------------------------------------------------
+
+# The key stays in the Keychain: sbx runs the helper on the Mac and adds the result to the requests.
+connectLitellm() {
+	local litellmHost keyHelper
+
+	[[ -f "$litellmProfilePath" ]] || fail "LiteLLM is not configured. Run 'claude-sandbox setup' first"
+	litellmHost="$(jq -er '.env.ANTHROPIC_BASE_URL | capture("^https?://(?<host>[^/:]+)").host' "$litellmProfilePath")"
+	keyHelper="$(jq -er '.apiKeyHelper' "$litellmProfilePath")"
+
+	sbx policy allow network --sandbox "$sandboxName" "$litellmHost" &&
+		sbx secret set-custom --sandbox "$sandboxName" \
+			--host "$litellmHost" \
+			--placeholder "$(litellmPlaceholderFor "$projectPath")" \
+			--command "$keyHelper"
+}
+
+installTools() {
+	say "Installing Node.js, Firefox and the pr-tools plugin in $sandboxName. This takes a few minutes..."
+
+	# claude-sbx runs the drawing server of Swttch with the Node.js of the sandbox, and the image has none.
+	# The browser is in the sandbox, so Claude can check pages without reaching the browser of the Mac.
+	# A new sandbox runs its own apt-get at startup, which holds the lock for a while, so this tries again.
+	sbx exec "$sandboxName" sh -c '
+		installPackages() {
+			sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends \
+				nodejs-24 npm node-corepack firefox-esr fonts-liberation
+		}
+		installAll() {
+			attempt=1
+			until installPackages; do
+				[ "$attempt" -lt 20 ] || return 1
+				attempt=$((attempt + 1))
+				sleep 3
+			done
+			sudo corepack enable &&
+				sudo npm install --global --no-fund --no-audit @mozilla/firefox-devtools-mcp || return 1
+			claude mcp remove --scope user firefox >/dev/null 2>&1
+			claude mcp add --scope user firefox -- firefox-devtools-mcp \
+				--headless --viewport 1280x720 --firefox-path /usr/bin/firefox-esr || return 1
+			claude plugin marketplace add brtbrt/ai-dev-harness &&
+				claude plugin marketplace update ai-dev-harness &&
+				claude plugin install pr-tools@ai-dev-harness &&
+				claude plugin update pr-tools@ai-dev-harness
+		}
+		if ! installLog="$(installAll 2>&1)"; then
+			printf "%s\n" "$installLog" | tail -n 20 >&2
+			exit 1
+		fi
+	'
+}
+
+createSandbox() {
+	local historyFolder historyPath permissionsPath sharedTemporaryPath
+
+	# The sandbox can write in the project folder, so the home folder would give it everything.
+	if [[ "$projectPath" == / || "$(realpath "$HOME")/" == "$projectPath/"* ]]; then
+		fail "Go to the root folder of a project first. $projectPath holds much more than one project"
+	fi
+
+	[[ -f "$guardsPath/settings.json" ]] || fail "The guards are not installed. Run 'claude-sandbox setup' first"
+
+	# Claude Code names the history folder of a project this way.
+	historyFolder="$(printf '%s' "$projectPath" | tr -c 'A-Za-z0-9' '-')"
+	historyPath="$HOME/.claude/projects/$historyFolder"
+	# Swttch passes files of this folder by their path on the Mac, so it keeps the same path in the sandbox.
+	permissionsPath="$HOME/.claude-code-gui/permissions"
+	sharedTemporaryPath="$(sharedTemporaryPathFor "$projectPath")"
+	mkdir -p "$historyPath" "$permissionsPath" "$sharedTemporaryPath"
+
+	# Never mount all of ~/.claude or ~/.claude-code-gui: they hold credentials and the history of other projects.
+	sbx create --name "$sandboxName" --skills off claude "$projectPath" \
+		"$historyPath:$sandboxClaudePath/projects/$historyFolder" \
+		"$guardsPath:$sandboxGuardsPath:ro" \
+		"$permissionsPath:ro" \
+		"$sharedTemporaryPath"
+
+	if ! installTools; then
+		say "Warning: some tools were not installed. Chats work. Try 'claude-sandbox install-tools' again" >&2
+	fi
+	if [[ -f "$litellmProfilePath" ]] && ! connectLitellm; then
+		say "Warning: LiteLLM is not connected. Try 'claude-sandbox connect-litellm' again" >&2
+	fi
+
+	say ""
+	say "Sandbox ready: $sandboxName"
+	say "With a Claude subscription, log in once: claude-sandbox login"
+	say "Then start Claude in this folder: claude-sbx"
+}
+
+runInSandbox() {
+	local execOptions=(--interactive --workdir "$projectPath")
+	if [[ -t 0 && -t 1 ]]; then
+		execOptions+=(--tty --env "TERM=${TERM:-xterm-256color}")
+	fi
+
+	exec sbx exec "${execOptions[@]}" "$sandboxName" "$@"
+}
+
+requirePorts() {
+	local port
+	for port in "$@"; do
+		[[ "$port" =~ ^[0-9]{1,5}$ ]] || fail "'$port' is not a port number"
+	done
+}
+
+exposePorts() {
+	local port
+	requirePorts "$@"
+	for port in "$@"; do
+		sbx port publish "$sandboxName" "$port:$port/tcp4"
+		say "http://localhost:$port opens port $port of the sandbox, while something runs there"
+	done
+}
+
+unexposePorts() {
+	local port
+	requirePorts "$@"
+	for port in "$@"; do
+		sbx port unpublish "$sandboxName" "$port:$port/tcp4"
+		say "Port $port is closed"
+	done
+}
+
+commandName="${1:-help}"
+if [[ "$#" -gt 0 ]]; then shift; fi
+
+case "$commandName" in
+	run | expose | unexpose)
+		[[ "$#" -gt 0 ]] || fail "'$commandName' needs a value. See 'claude-sandbox help'"
+		;;
+	*)
+		[[ "$#" -eq 0 ]] || fail "'$commandName' takes no values. See 'claude-sandbox help'"
+		;;
+esac
+
+case "$commandName" in
+	create | login | status | remove | run | expose | unexpose | install-tools | connect-litellm)
+		requireCommand sbx
+		requireCommand jq
+		;;
+esac
+
+case "$commandName" in
+	help | --help | -h) showUsage ;;
+	setup) setup ;;
+	check) check ;;
+	create) createSandbox ;;
+	login) exec sbx run --name "$sandboxName" ;;
+	status) sbx inspect "$sandboxName" ;;
+	remove) sbx rm "$sandboxName" ;;
+	run) runInSandbox "$@" ;;
+	expose) exposePorts "$@" ;;
+	unexpose) unexposePorts "$@" ;;
+	install-tools)
+		installTools
+		say "Tools installed. Start a new chat to use them"
+		;;
+	connect-litellm)
+		connectLitellm
+		say "LiteLLM connected to $sandboxName"
+		;;
+	*)
+		showUsage >&2
+		fail "Unknown command: $commandName"
+		;;
+esac

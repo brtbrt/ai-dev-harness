@@ -5,7 +5,7 @@
         "url": "https://github.com/brtbrt"
     },
     "metadata": {
-        "description": "Skills for everyday development work that do not depend on one repository."
+        "description": "Skills and tools for everyday development work that do not depend on one repository."
     },
     "plugins": [
         {
@@ -17,6 +17,11 @@
             "name": "ste100-writing",
             "source": "./plugins/ste100-writing",
             "description": "Answer and write in ASD-STE100 Simplified Technical English: an output style for Claude Code and a skill for Claude Code and Codex."
+        },
+        {
+            "name": "agent-sandbox",
+            "source": "./plugins/agent-sandbox",
+            "description": "Run Claude Code in a Docker sandbox, one for each project, from the terminal or the Swttch plugin for JetBrains. macOS and Claude Code only."
         }
     ]
 }

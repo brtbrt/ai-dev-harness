@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Selects the login of Claude Code on this Mac. claude-sbx passes the same choice to the sandboxes.
+
+set -euo pipefail
+
+source "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/common.sh"
+
+usage="Usage: use-claude-with litellm|subscription"
+
+readLiveSettings() {
+	if [[ -f "$liveSettingsPath" ]]; then
+		cat "$liveSettingsPath"
+	else
+		echo '{}'
+	fi
+}
+
+saveLiveSettings() {
+	local content="$1"
+	local destinationPath="$liveSettingsPath"
+
+	mkdir -p "$(dirname "$liveSettingsPath")" "$configPath"
+	# Some people keep this file in their dotfiles, so a link must stay a link.
+	if [[ -L "$liveSettingsPath" ]]; then
+		destinationPath="$(realpath "$liveSettingsPath")"
+	fi
+	if [[ -f "$destinationPath" && ! -f "$configPath/settings.backup.json" ]]; then
+		writeAtomically "$(cat "$destinationPath")" "$configPath/settings.backup.json"
+	fi
+	writeAtomically "$content" "$destinationPath"
+}
+
+usesGateway() {
+	jq -e '.env.ANTHROPIC_BASE_URL != null' <<<"$1" >/dev/null
+}
+
+onlyLogin() {
+	jq --argjson names "$loginVariables" '
+		{model, apiKeyHelper, env: ((.env // {}) | with_entries(select(.key | IN($names[]))))}
+		| with_entries(select(.value != null and .value != {}))
+	' <<<"$1"
+}
+
+withLogin() {
+	local settings="$1"
+	local profile="$2"
+
+	jq --argjson names "$loginVariables" --argjson profile "$profile" '
+		del(.model, .apiKeyHelper)
+		| if .env then .env |= with_entries(select(.key | IN($names[]) | not)) else . end
+		| . * $profile
+		| if .env == {} then del(.env) else . end
+	' <<<"$settings"
+}
+
+useLitellm() {
+	local settings="$1"
+
+	if [[ ! -f "$litellmProfilePath" ]]; then
+		fail "LiteLLM is not configured. Run 'claude-sandbox setup' first"
+	fi
+	# Remember the model and the other values of the user, so that a switch back restores them.
+	if ! usesGateway "$settings"; then
+		mkdir -p "$configPath"
+		writeAtomically "$(onlyLogin "$settings")" "$subscriptionProfilePath"
+	fi
+	saveLiveSettings "$(withLogin "$settings" "$(cat "$litellmProfilePath")")"
+}
+
+useSubscription() {
+	local settings="$1"
+	local profile='{}'
+
+	if ! usesGateway "$settings"; then
+		return
+	fi
+	if [[ -f "$subscriptionProfilePath" ]]; then
+		profile="$(cat "$subscriptionProfilePath")"
+	fi
+	saveLiveSettings "$(withLogin "$settings" "$profile")"
+}
+
+if [[ "$#" -ne 1 ]]; then
+	fail "$usage"
+fi
+
+liveSettings="$(readLiveSettings)"
+jq -e 'type == "object"' <<<"$liveSettings" >/dev/null 2>&1 || fail "$liveSettingsPath is not valid JSON"
+
+case "$1" in
+	litellm)
+		useLitellm "$liveSettings"
+		;;
+	subscription)
+		useSubscription "$liveSettings"
+		;;
+	*)
+		fail "$usage"
+		;;
+esac
+
+say "Claude now uses: $1. This applies to new chats, on this Mac and in the sandboxes."

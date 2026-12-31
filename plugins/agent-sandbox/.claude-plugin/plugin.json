@@ -1,0 +1,12 @@
+{
+    "name": "agent-sandbox",
+    "description": "Run Claude Code in a Docker sandbox, one for each project, from the terminal or the Swttch plugin for JetBrains. Works with a Claude subscription or a LiteLLM gateway. macOS only.",
+    "version": "0.1.0",
+    "author": {
+        "name": "brtbrt",
+        "url": "https://github.com/brtbrt"
+    },
+    "repository": "https://github.com/brtbrt/ai-dev-harness",
+    "license": "AGPL-3.0-only",
+    "keywords": ["sandbox", "docker", "security", "litellm", "jetbrains"]
+}
