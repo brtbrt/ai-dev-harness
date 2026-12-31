@@ -264,6 +264,30 @@ so use it only to log in.
 </details>
 
 <details>
+<summary><b>Which of my Claude settings apply in the sandbox?</b></summary>
+
+Only your login and your model. The sandbox never sees the `~/.claude/settings.json` of your Mac. Each time you start a
+chat, `claude-sbx` reads that file and passes on only what the sandbox needs:
+
+```mermaid
+flowchart LR
+    settings["~/.claude/settings.json<br/>on your Mac"] -->|"read at each start"| wrapper[claude-sbx]
+    wrapper -->|"model, LiteLLM address, placeholder for the key"| chat["Chat in the sandbox"]
+    settings -.->|"everything else"| mac["Stays on your Mac"]
+```
+
+| You change on your Mac                                       | Chat already open | Next `claude-sbx` chat |
+| ------------------------------------------------------------ | ----------------- | ---------------------- |
+| The login (`use-claude-with`) or the model                   | No change         | ✅ Uses the new value  |
+| Your hooks, plugins, permissions, theme, output style...     | No change         | No change              |
+
+- You do not need to create the sandbox again after you change the login.
+- It works in one direction: Claude in the sandbox cannot change the settings of your Mac.
+- With a subscription, you log in once in each sandbox (`claude-sandbox login`). That login stays in the sandbox.
+
+</details>
+
+<details>
 <summary><b>All the commands</b></summary>
 
 Run them in the root folder of the project.
