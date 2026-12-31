@@ -9,6 +9,8 @@ configPath="$HOME/.config/claude-sandbox"
 litellmProfilePath="$configPath/litellm.json"
 subscriptionProfilePath="$configPath/subscription.json"
 liveSettingsPath="$HOME/.claude/settings.json"
+# This file exists if the user wants their plugins and output style in the sandboxes. `setup` asks for it.
+sharedPluginsMarkerPath="$configPath/share-plugins"
 # Mounted read-only in each sandbox, so Claude cannot change its own guards.
 guardsPath="$installPath/guards"
 sandboxGuardsPath="/home/agent/agent-sandbox-guards"

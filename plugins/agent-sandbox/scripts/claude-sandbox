@@ -24,7 +24,7 @@ In the root folder of a project:
   expose <port>...    Open ports of the sandbox at http://localhost:<port>, for this Mac only
   unexpose <port>...  Close them again
 
-  install-tools       Install or update Node.js, Firefox and the pr-tools plugin (create does it)
+  install-tools       Install or update Node.js, Firefox and the Claude plugins (create does it)
   connect-litellm     Connect LiteLLM to a sandbox that is older than its configuration
 USAGE
 }
@@ -148,6 +148,47 @@ configureLitellm() {
 	say "LiteLLM configured. To use it, run: use-claude-with litellm"
 }
 
+# Prints one line for each plugin that Claude uses on this Mac: its name and the address of its marketplace.
+# The sandbox has no SSH key, so it gets the HTTPS address of GitHub.
+# This plugin is useless in a sandbox, and pr-tools is always installed there.
+enabledPlugins() {
+	if [[ ! -f "$liveSettingsPath" ]]; then
+		return
+	fi
+	jq -r '
+		({"claude-plugins-official": {source: {repo: "anthropics/claude-plugins-official"}}}
+			+ (.extraKnownMarketplaces // {})) as $marketplaces
+		| .enabledPlugins // {} | to_entries[] | select(.value == true) | .key
+		| select(IN("agent-sandbox@ai-dev-harness", "pr-tools@ai-dev-harness") | not)
+		| ($marketplaces[split("@") | last].source // {}) as $source
+		| "\(.) \($source.repo // $source.url // "" | sub("^(ssh://)?git@github\\.com[:/]"; "https://github.com/"))"
+	' "$liveSettingsPath"
+}
+
+configurePlugins() {
+	local plugins
+
+	if ! plugins="$(enabledPlugins 2>/dev/null | cut -d ' ' -f 1)"; then
+		say "Warning: $liveSettingsPath is not valid JSON, so your plugins cannot be shared" >&2
+		return
+	fi
+	if [[ -z "$plugins" ]]; then
+		return
+	fi
+
+	say ""
+	say "Claude uses these plugins on this Mac:"
+	say "$plugins"
+	say "In a sandbox they can run their own scripts, and some do not work on Linux."
+	mkdir -p "$configPath"
+	if confirm "Install them in your sandboxes too, and use your output style there?"; then
+		touch "$sharedPluginsMarkerPath"
+	else
+		rm -f "$sharedPluginsMarkerPath"
+	fi
+	say "This applies to new sandboxes. In a sandbox that you already have, run: claude-sandbox install-tools"
+}
+
 setup() {
 	local commandName question
 
@@ -169,6 +210,7 @@ setup() {
 	if confirm "$question"; then
 		configureLitellm
 	fi
+	configurePlugins
 
 	say ""
 	check
@@ -195,6 +237,29 @@ connectLitellm() {
 			--command "$keyHelper"
 }
 
+# A plugin that fails must not cost the user the other tools.
+installPlugins() {
+	local plugin marketplaceAddress installLog
+
+	while read -r plugin marketplaceAddress; do
+		if [[ -z "$marketplaceAddress" ]]; then
+			say "Warning: $plugin was not installed. The sandbox cannot use the address of its marketplace" >&2
+			continue
+		fi
+
+		say "Installing the Claude plugin $plugin..."
+		# Without /dev/null, sbx could read the rest of the list.
+		if ! installLog="$(sbx exec "$sandboxName" sh -c '
+			claude plugin marketplace add "$1" &&
+				claude plugin marketplace update "$2" &&
+				claude plugin install "$3" &&
+				claude plugin update "$3"
+		' sh "$marketplaceAddress" "${plugin##*@}" "$plugin" 2>&1 </dev/null)"; then
+			say "Warning: $plugin was not installed: $(tail -n 3 <<<"$installLog")" >&2
+		fi
+	done < <(enabledPlugins)
+}
+
 installTools() {
 	say "Installing Node.js, Firefox and the pr-tools plugin in $sandboxName. This takes a few minutes..."
 
@@ -203,7 +268,9 @@ installTools() {
 	# A new sandbox runs its own apt-get at startup, which holds the lock for a while, so this tries again.
 	sbx exec "$sandboxName" sh -c '
 		installPackages() {
-			sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends \
+			# The first command repairs an installation that was interrupted, for example by a full disk.
+			sudo dpkg --configure -a && sudo apt-get update -qq &&
+				sudo apt-get install -y -qq --fix-broken --no-install-recommends \
 				nodejs-24 npm node-corepack firefox-esr fonts-liberation
 		}
 		installAll() {
@@ -227,7 +294,11 @@ installTools() {
 			printf "%s\n" "$installLog" | tail -n 20 >&2
 			exit 1
 		fi
-	'
+	' || return 1
+
+	if [[ -f "$sharedPluginsMarkerPath" ]]; then
+		installPlugins
+	fi
 }
 
 createSandbox() {

@@ -170,6 +170,62 @@ class SetupTest(SandboxTest):
         self.assertNotIn("sbx", [call[0] for call in self.calls()])
 
 
+class SharedPluginsTest(SandboxTest):
+    def setUp(self):
+        super().setUp()
+        self.settingsPath.write_text(json.dumps({
+            "outputStyle": "team:short",
+            "enabledPlugins": {
+                "style@team": True, "tool@private": True, "local@folder": True, "off@team": False,
+                "agent-sandbox@ai-dev-harness": True, "pr-tools@ai-dev-harness": True,
+            },
+            "extraKnownMarketplaces": {
+                "team": {"source": {"source": "github", "repo": "acme/plugins"}},
+                "private": {"source": {"source": "git", "url": "git@github.com:acme/private.git"}},
+                "folder": {"source": {"source": "directory", "path": "/Users/sam/plugins"}},
+                "ai-dev-harness": {"source": {"source": "github", "repo": "brtbrt/ai-dev-harness"}},
+            },
+        }))
+
+    def setUpPlugins(self, answer):
+        result = self.run_script("claude-sandbox", "setup", answers=["n", answer])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        return result.stdout
+
+    def installedPlugins(self):
+        result = self.run_script("claude-sandbox", "install-tools")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        return [call[-3:] for call in self.calls() if call[:2] == ["sbx", "exec"] and call[-4] == "sh"]
+
+    def outputStyle(self):
+        self.addSandbox()
+        self.run_script("claude-sbx")
+        call = self.calls()[-1]
+        return json.loads(call[call.index("--settings") + 1]).get("outputStyle")
+
+    def test_shares_the_enabled_plugins_after_a_yes(self):
+        output = self.setUpPlugins("y")
+        self.assertIn("style@team", output)
+        self.assertNotIn("off@team", output)
+        self.assertNotIn("agent-sandbox@", output)
+
+        self.assertEqual(self.installedPlugins(), [
+            ["acme/plugins", "team", "style@team"],
+            ["https://github.com/acme/private.git", "private", "tool@private"],
+        ])
+        self.assertEqual(self.outputStyle(), "team:short")
+
+    def test_shares_nothing_after_a_no(self):
+        self.setUpPlugins("y")
+        self.setUpPlugins("n")
+        self.assertEqual(self.installedPlugins(), [])
+        self.assertIsNone(self.outputStyle())
+
+    def test_does_not_ask_without_plugins(self):
+        self.settingsPath.write_text("{}")
+        self.assertNotIn("plugins on this Mac", self.setUpPlugins("n"))
+
+
 class UseClaudeWithTest(SandboxTest):
     def test_switches_and_restores_the_settings_of_the_user(self):
         original = {"model": "opus", "env": {"MINE": "1", "ANTHROPIC_DEFAULT_HAIKU_MODEL": "h"}, "theme": "dark"}

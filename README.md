@@ -207,7 +207,7 @@ A sandbox gives you safety, and costs you some comfort. Know both before you sta
 | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | **Your Mac is safer.** Claude sees one project, not your home folder                | **Your tools are not there.** The sandbox needs its own Node.js, Firefox and any other tool you use  |
 | **Fewer interruptions.** Claude works without asking before each command            | **Servers are not on your `localhost`.** You must expose each port, for example for Storybook        |
-| **Your LiteLLM key stays out.** Claude only gets a placeholder                       | **Your setup stays on the Mac.** Your plugins, MCP servers and most settings do not apply            |
+| **Your LiteLLM key stays out.** Claude only gets a placeholder                       | **Most of your setup stays on the Mac.** Your MCP servers, hooks and most settings do not apply      |
 | **You control the network.** Claude only reaches the domains that you allow         | **Some things are blocked at first.** You may need to allow a domain or connect GitHub               |
 | **Easy to throw away.** If something breaks, remove the sandbox and create a new one | **It uses disk space and time.** Each project needs several GB, and a few minutes to create          |
 
@@ -297,47 +297,28 @@ your first `claude-sbx` chat, `claude-sandbox login` has no hooks, so use it onl
 <details>
 <summary><b>Which of my Claude settings apply in the sandbox?</b></summary>
 
-Only your login, your model, and two preferences: `spinnerVerbs` and `theme`. The sandbox never sees the
-`~/.claude/settings.json` of your Mac. Each time you start a chat, `claude-sbx` reads that file and passes on only
-these values:
+Your login, your model, `spinnerVerbs` and `theme`. Your plugins and your output style too, if you say yes when
+`setup` asks. The sandbox never sees the `~/.claude/settings.json` of your Mac. Each time you start a chat,
+`claude-sbx` reads that file and passes on only these values:
 
 ```mermaid
 flowchart LR
     settings["~/.claude/settings.json<br/>on your Mac"] -->|"read at each start"| wrapper[claude-sbx]
-    wrapper -->|"login, model, spinnerVerbs, theme"| chat["Chat in the sandbox"]
+    wrapper -->|"login, model, preferences"| chat["Chat in the sandbox"]
     settings -.->|"everything else"| mac["Stays on your Mac"]
 ```
 
 | You change on your Mac                                       | Chat already open | Next `claude-sbx` chat |
 | ------------------------------------------------------------ | ----------------- | ---------------------- |
 | The login (`use-claude-with`), model, spinner verbs or theme | No change         | ✅ Uses the new value  |
-| Your hooks, plugins, permissions, output style...            | No change         | No change              |
+| The output style, if you share your plugins                  | No change         | ✅ Uses the new value  |
+| Your plugins, if you share them                              | No change         | After you run `claude-sandbox install-tools` |
+| Your hooks, permissions, MCP servers...                      | No change         | No change              |
 
 - You do not need to create the sandbox again after you change the login.
-- It works in one direction: Claude in the sandbox cannot change the settings of your Mac.
-- With a subscription, you log in once in each sandbox (`claude-sandbox login`). That login stays in the sandbox.
-
-</details>
-
-<details>
-<summary><b>Which of my Claude settings apply in the sandbox?</b></summary>
-
-Only your login and your model. The sandbox never sees the `~/.claude/settings.json` of your Mac. Each time you start a
-chat, `claude-sbx` reads that file and passes on only what the sandbox needs:
-
-```mermaid
-flowchart LR
-    settings["~/.claude/settings.json<br/>on your Mac"] -->|"read at each start"| wrapper[claude-sbx]
-    wrapper -->|"model, LiteLLM address, placeholder for the key"| chat["Chat in the sandbox"]
-    settings -.->|"everything else"| mac["Stays on your Mac"]
-```
-
-| You change on your Mac                                       | Chat already open | Next `claude-sbx` chat |
-| ------------------------------------------------------------ | ----------------- | ---------------------- |
-| The login (`use-claude-with`) or the model                   | No change         | ✅ Uses the new value  |
-| Your hooks, plugins, permissions, theme, output style...     | No change         | No change              |
-
-- You do not need to create the sandbox again after you change the login.
+- To change your answer about the plugins, run `claude-sandbox setup` again. In a sandbox, plugins can run their own
+  scripts, and some do not work on Linux. A plugin that you disable on your Mac stays in the sandbox until you run
+  `claude-sandbox run claude plugin uninstall <plugin>`.
 - It works in one direction: Claude in the sandbox cannot change the settings of your Mac.
 - With a subscription, you log in once in each sandbox (`claude-sandbox login`). That login stays in the sandbox.
 
@@ -358,7 +339,7 @@ Run them in the root folder of the project.
 | `claude-sandbox run yarn storybook`  | Runs a command in the sandbox                                       |
 | `claude-sandbox expose 6006`         | Opens a port at `http://localhost:6006`, for your Mac only          |
 | `claude-sandbox unexpose 6006`       | Closes it                                                           |
-| `claude-sandbox install-tools`       | Updates Node.js, Firefox and `pr-tools` in the sandbox              |
+| `claude-sandbox install-tools`       | Updates Node.js, Firefox and the Claude plugins in the sandbox      |
 | `claude-sandbox connect-litellm`     | Connects LiteLLM to a sandbox that is older than its configuration  |
 | `claude-sandbox remove`              | Deletes the sandbox, but not the project or its chat history        |
 

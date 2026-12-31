@@ -146,7 +146,13 @@ fi
 # Preferences without secrets or paths of the Mac. An own --settings of the user comes later, so it wins.
 sandboxPreferences='{}'
 if [[ -f "$liveSettingsPath" ]]; then
-	sandboxPreferences="$(jq -c '{spinnerVerbs, theme} | with_entries(select(.value != null))' "$liveSettingsPath")"
+	sharesPlugins=false
+	if [[ -f "$sharedPluginsMarkerPath" ]]; then sharesPlugins=true; fi
+	# An output style usually comes from a plugin, so it only makes sense together with the plugins.
+	sandboxPreferences="$(jq -c --argjson sharesPlugins "$sharesPlugins" '
+		{spinnerVerbs, theme, outputStyle: (if $sharesPlugins then .outputStyle else null end)}
+		| with_entries(select(.value != null))
+	' "$liveSettingsPath")"
 fi
 
 # The hooks that guard commits and secrets come from the plugin.

@@ -45,6 +45,9 @@ Give one step at a time, and wait for the result.
    If their team uses a LiteLLM gateway, they need three things first: its address, the name of the model, and
    their own key. You do not know the address or the model. A coworker can give them.
 
+   If they use other Claude plugins, `setup` also asks if they want them in the sandboxes, with their output style.
+   Tell them that plugins can run their own scripts there, and that some do not work on Linux.
+
 4. **Create the sandbox.** In the root folder of the project: `claude-sandbox create`.
 
 5. **Select the login:**
