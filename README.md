@@ -199,6 +199,36 @@ flowchart LR
 It works in the terminal and in the Swttch plugin for JetBrains, with a Claude subscription or with a LiteLLM
 gateway.
 
+### Is it worth it?
+
+A sandbox gives you safety, and costs you some comfort. Know both before you start:
+
+| 👍 What you get                                                                     | 👎 What it costs                                                                                     |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| **Your Mac is safer.** Claude sees one project, not your home folder                | **Your tools are not there.** The sandbox needs its own Node.js, Firefox and any other tool you use  |
+| **Fewer interruptions.** Claude works without asking before each command            | **Servers are not on your `localhost`.** You must expose each port, for example for Storybook        |
+| **Your LiteLLM key stays out.** Claude only gets a placeholder                       | **Your setup stays on the Mac.** Your plugins, MCP servers and most settings do not apply            |
+| **You control the network.** Claude only reaches the domains that you allow         | **Some things are blocked at first.** You may need to allow a domain or connect GitHub               |
+| **Easy to throw away.** If something breaks, remove the sandbox and create a new one | **It uses disk space and time.** Each project needs several GB, and a few minutes to create          |
+
+`claude-sandbox create` already installs Node.js, npm, yarn, pnpm, Firefox and `pr-tools`. For the rest:
+
+| I need...                      | Do this                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------- |
+| Another tool                   | Ask Claude to install it, or run `claude-sandbox run sudo apt-get install -y <package>`      |
+| To open a server on my Mac     | `claude-sandbox expose 6006`. The server must listen on all the interfaces                  |
+| A domain that is blocked       | `sbx policy allow network --sandbox <name> <domain>`                                        |
+| `gh` and `git push`            | `sbx secret set github --sandbox <name> -t "$(gh auth token)"`                              |
+| Signed commits                 | Commit on your Mac: your signing key is not in the sandbox                                  |
+
+> [!WARNING]
+> The sandbox runs Linux, but it shares the project folder with your Mac. Some npm packages install files for one system
+> only. If a tool fails after you change from one to the other, install the dependencies again. Xcode and the iOS
+> simulators only work on your Mac.
+
+**Use it** when Claude works alone for a long time, or with code that you do not trust yet. **Skip it** for a quick
+question, or when the work needs apps of your Mac.
+
 **You need:** a Mac with Apple silicon, macOS 14 or later, and a Docker account. You do not need Docker Desktop.
 
 ### Set it up
